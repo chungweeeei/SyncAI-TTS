@@ -39,6 +39,10 @@ class Failure(str, Enum):
     PLAYBACK_FAILED = "playback_failed"
     PLAYBACK_TIMEOUT = "playback_timeout"
 
+    # amixer exited non-zero, timed out or reported no volume: the speaker is
+    # unplugged, or TTS_MIXER_CONTROL names a control the card does not have.
+    MIXER_FAILED = "mixer_failed"
+
     # More utterances are already waiting than TTS_MAX_QUEUE allows.
     QUEUE_FULL = "queue_full"
 

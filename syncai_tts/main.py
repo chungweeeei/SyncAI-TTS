@@ -15,6 +15,7 @@ from syncai_tts.api.app import create_app
 from syncai_tts.config import Settings
 from syncai_tts.engine import KokoroEngine
 from syncai_tts.logger import setup_logging
+from syncai_tts.mixer import SpeakerMixer
 from syncai_tts.player import SpeechPlayer
 
 
@@ -28,8 +29,12 @@ def build_app():
 
     engine = KokoroEngine(logger=logger, settings=settings)
     player = SpeechPlayer(logger=logger, settings=settings)
+    mixer = SpeakerMixer(logger=logger, settings=settings)
 
-    return create_app(logger=logger, settings=settings, engine=engine, player=player), settings
+    app = create_app(
+        logger=logger, settings=settings, engine=engine, player=player, mixer=mixer
+    )
+    return app, settings
 
 
 def main() -> int:

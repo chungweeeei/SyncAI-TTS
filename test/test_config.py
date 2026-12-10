@@ -19,6 +19,7 @@ def test_defaults_apply_when_nothing_is_set(monkeypatch):
     assert settings.default_voice == "af_heart"
     assert settings.preload is True
     assert settings.synthesis_cache_size == 32
+    assert settings.mixer_control == "PCM"
 
 
 def test_the_environment_is_read_when_from_env_is_called_not_at_import(monkeypatch):

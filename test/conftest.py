@@ -20,6 +20,7 @@ import structlog
 
 from syncai_tts.config import Settings
 from syncai_tts.engine import STATE_READY, KokoroEngine
+from syncai_tts.mixer import SpeakerMixer
 from syncai_tts.player import SpeechPlayer
 
 
@@ -40,6 +41,7 @@ def make_settings(**overrides) -> Settings:
         synthesis_cache_size=4,
         speaker_pcm_link="/nonexistent/speaker_pcm",
         fallback_device="plughw:CARD=TEST,DEV=0",
+        mixer_control="PCM",
         max_queue=4,
         job_history=8,
         # Short, so the timeout test does not take the real 10 s margin.
@@ -220,6 +222,56 @@ def player(logger, settings, aplay):
         yield spk
     finally:
         spk.stop(timeout=5.0)
+
+
+# --- Fake amixer ------------------------------------------------------------
+
+
+class FakeAmixer:
+    """A ``subprocess.run`` stand-in for amixer, answering in amixer's words.
+
+    The output is a real `sget` of a USB dongle with the numbers swapped in.
+    `step` is the card's step size in percent: a set lands on the step below,
+    which is how a test shows the answer is the reading and not the request.
+    """
+
+    def __init__(self, percent: int = 70, step: int = 1):
+        self.percent = percent
+        self.step = step
+        self.returncode = 0
+        self.stderr = ""
+        self.raises: Optional[BaseException] = None
+        self.commands: List[List[str]] = []
+
+    def __call__(self, command, capture_output, text, timeout, check):
+        self.commands.append(command)
+        if self.raises is not None:
+            raise self.raises
+        if "sset" in command:
+            asked = int(command[-1].rstrip("%"))
+            self.percent = asked - asked % self.step
+        stdout = (
+            "Simple mixer control 'PCM',0\n"
+            "  Capabilities: pvolume pswitch pswitch-joined\n"
+            "  Playback channels: Front Left - Front Right\n"
+            "  Limits: Playback 0 - 37\n"
+            "  Mono:\n"
+            f"  Front Left: Playback 26 [{self.percent}%] [-11.00dB] [on]\n"
+            f"  Front Right: Playback 26 [{self.percent}%] [-11.00dB] [on]\n"
+        )
+        if self.returncode != 0:
+            stdout = ""
+        return subprocess.CompletedProcess(command, self.returncode, stdout, self.stderr)
+
+
+@pytest.fixture
+def amixer() -> FakeAmixer:
+    return FakeAmixer()
+
+
+@pytest.fixture
+def mixer(logger, settings, amixer) -> SpeakerMixer:
+    return SpeakerMixer(logger=logger, settings=settings, run=amixer)
 
 
 # --- Helpers ----------------------------------------------------------------
