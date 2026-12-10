@@ -16,6 +16,8 @@ POST    /api/v1/speak                 queue an utterance; 202 + a job id
 GET     /api/v1/speak                 recent jobs, newest first
 GET     /api/v1/speak/{id}            one job's state
 DELETE  /api/v1/speak/{id}            cancel it, queued or playing
+GET     /api/v1/volume                the speaker's volume, 0-100
+PUT     /api/v1/volume                set it; answers with the new reading
 ======  ============================  ====================================
 """
 
@@ -28,6 +30,7 @@ from pydantic import BaseModel, Field
 
 from syncai_tts.config import MAX_SPEED, MAX_TEXT_LENGTH, MIN_SPEED, Settings
 from syncai_tts.engine import KokoroEngine
+from syncai_tts.mixer import SpeakerMixer
 from syncai_tts.player import JobView, SpeechPlayer
 
 # How long past the utterance's own length a `wait=true` caller is held before
@@ -128,11 +131,16 @@ class ListJobsResponse(BaseModel):
     jobs: List[JobResponse] = Field(..., description="Newest first.")
 
 
+class Volume(BaseModel):
+    percent: int = Field(..., ge=0, le=100, description="Speaker volume, 0-100.")
+
+
 def init_routes(
     logger: structlog.stdlib.BoundLogger,
     settings: Settings,
     engine: KokoroEngine,
     player: SpeechPlayer,
+    mixer: SpeakerMixer,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["TTS"])
 
@@ -217,5 +225,15 @@ def init_routes(
         an utterance should not have to tell those two outcomes apart.
         """
         return JobResponse.of(player.cancel(job_id))
+
+    @router.get("/volume", response_model=Volume)
+    def get_volume():
+        return Volume(percent=mixer.get())
+
+    @router.put("/volume", response_model=Volume)
+    def set_volume(request: Volume):
+        """Set the speaker's volume. The answer is the mixer's reading after
+        the set, which the card's step size can leave a point or two off."""
+        return Volume(percent=mixer.set(request.percent))
 
     return router

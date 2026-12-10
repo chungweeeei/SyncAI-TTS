@@ -19,6 +19,7 @@ from syncai_tts.api.routes import init_routes
 from syncai_tts.config import Settings
 from syncai_tts.engine import STATE_READY, KokoroEngine
 from syncai_tts.errors import Failure, TtsError
+from syncai_tts.mixer import SpeakerMixer
 from syncai_tts.player import SpeechPlayer
 
 
@@ -75,6 +76,7 @@ def create_app(
     settings: Settings,
     engine: KokoroEngine,
     player: SpeechPlayer,
+    mixer: SpeakerMixer,
 ) -> FastAPI:
 
     @asynccontextmanager
@@ -122,7 +124,7 @@ def create_app(
             CORSMiddleware,
             allow_origins=settings.cors_origins,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Content-Type"],
         )
 
@@ -158,7 +160,9 @@ def create_app(
         }
 
     app.include_router(
-        init_routes(logger=logger, settings=settings, engine=engine, player=player)
+        init_routes(
+            logger=logger, settings=settings, engine=engine, player=player, mixer=mixer
+        )
     )
 
     return app

@@ -131,6 +131,8 @@ the robot's LAN behind the same trust boundary as the backend.
 | `GET /api/v1/speak?limit=20` | recent jobs, newest first |
 | `GET /api/v1/speak/{id}` | one job's state |
 | `DELETE /api/v1/speak/{id}` | cancel it, queued or playing |
+| `GET /api/v1/volume` | the speaker's volume: `{"percent": 0–100}`, read from the card's mixer |
+| `PUT /api/v1/volume` | set it (same body); answers with the mixer's reading afterwards, which the card's step size can leave a point or two off the request |
 | `GET /health` | always 200; degradation is in the body |
 
 Request body for both `synthesize` and `speak`: `text` (≤1000 chars, English
@@ -190,7 +192,8 @@ Every error is `{"detail": "<prose>", "code": "<stable string>"}` — the shape
 | `synthesis_failed` | 500 | kokoro raised on this text |
 | `queue_full` | 409 | more than `TTS_MAX_QUEUE` already waiting |
 | `job_not_found` | 404 | never existed, or aged out |
-| `player_unavailable` | — | on a job: `aplay` is not installed |
+| `mixer_failed` | 503 | the volume could not be read or set: speaker unplugged, or `TTS_MIXER_CONTROL` names a control the card does not have |
+| `player_unavailable` | — | on a job: `aplay` is not installed (503 on `/volume`: `amixer` is not) |
 | `playback_failed` | — | on a job: aplay exited non-zero |
 | `playback_timeout` | — | on a job: the device is wedged |
 
@@ -219,6 +222,7 @@ is the annotated list; the ones worth knowing:
 | `TTS_JOB_HISTORY` | `64` | finished jobs kept readable |
 | `TTS_SPEAKER_PCM_LINK` | `/dev/syncai/speaker_pcm` | the udev symlink |
 | `TTS_FALLBACK_DEVICE` | `plughw:CARD=CD002AUDIO,DEV=0` | hosts without those rules |
+| `TTS_MIXER_CONTROL` | `PCM` | the card's name for its playback volume; list them with `amixer -c <card> scontrols` |
 | `TTS_CORS_ORIGINS` | *(empty)* | no CORS middleware at all when empty |
 
 ## Tests
@@ -269,6 +273,7 @@ syncai_tts/
   errors.py        Failure codes + the exceptions the API renders
   engine.py        the kokoro session: lazy load, text -> WAV bytes
   player.py        the speaker: one thread, a FIFO deque, cancellable jobs
+  mixer.py         the speaker's volume, through amixer
   logger.py        structlog, with stdlib/uvicorn bridged into one format
   api/
     app.py         create_app: lifespan, exception handlers, /health

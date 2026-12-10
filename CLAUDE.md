@@ -12,7 +12,7 @@ is no `requirements.txt`; do not reintroduce one.
 
 ```bash
 uv sync                                         # create/update .venv from the lock
-uv run pytest test/ -q                          # full suite (~3 s, 77 tests)
+uv run pytest test/ -q                          # full suite (~3 s, 102 tests)
 uv run pytest test/test_player.py::test_name -q # one test
 uv run ruff check .                             # lint
 uv run syncai-tts                               # run the service
@@ -95,6 +95,15 @@ activity marks the attempt non-retryable. Do not rename these strings.
 device name is resolved *per utterance* from the udev symlink
 `/dev/syncai/speaker_pcm`, because a replug moves the card number; an unresolvable
 link falls back to the by-name dongle rather than raising.
+
+**The volume is the card's own mixer, not a gain in this service.** `mixer.py`
+runs `amixer -M` against the card the player would open, read and write alike,
+so it applies to everything on the speaker and holds no state of its own. A set
+answers with the mixer's reading, never the request: the card has steps.
+`TTS_MIXER_CONTROL` names the control because that is the hardware's choice.
+Its error sentences reach an operator's screen through the backend, so amixer's
+own words go to the log instead. Nothing here restores the volume after a
+reboot or a replug; that is the host's ALSA state, if anything's.
 
 ## Conventions that are load-bearing
 

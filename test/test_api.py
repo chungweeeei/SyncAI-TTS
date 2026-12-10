@@ -19,8 +19,10 @@ from .conftest import make_settings, wait_until  # noqa: E402
 
 
 @pytest.fixture
-def client(logger, settings, engine, player):
-    app = create_app(logger=logger, settings=settings, engine=engine, player=player)
+def client(logger, settings, engine, player, mixer):
+    app = create_app(
+        logger=logger, settings=settings, engine=engine, player=player, mixer=mixer
+    )
     # The context manager runs the lifespan; the player fixture already started
     # the thread, and start()/stop() are both idempotent enough to overlap.
     with TestClient(app) as test_client:
@@ -192,11 +194,15 @@ def test_listing_returns_recent_jobs_newest_first(client, aplay):
     assert jobs[0]["text"] == "two"
 
 
-def test_a_full_queue_answers_409_rather_than_promising_to_speak(logger, engine, aplay):
+def test_a_full_queue_answers_409_rather_than_promising_to_speak(
+    logger, engine, aplay, mixer
+):
     settings = make_settings(max_queue=1)
     player = SpeechPlayer(logger=logger, settings=settings)
     aplay.play_time = 5.0
-    app = create_app(logger=logger, settings=settings, engine=engine, player=player)
+    app = create_app(
+        logger=logger, settings=settings, engine=engine, player=player, mixer=mixer
+    )
 
     with TestClient(app) as client:
         client.post("/api/v1/speak", json={"text": "playing"})
@@ -224,14 +230,18 @@ def test_health_is_ok_when_the_model_is_loaded_and_the_thread_is_alive(client):
     assert body["version"]
 
 
-def test_health_is_degraded_but_still_200_when_the_weights_are_missing(logger, aplay):
+def test_health_is_degraded_but_still_200_when_the_weights_are_missing(
+    logger, aplay, mixer
+):
     """A non-200 wired into a container healthcheck would restart-loop the
     service exactly when an operator wants to read this body."""
     settings = make_settings()
     engine = KokoroEngine(logger=logger, settings=settings)
     engine.preload()
     player = SpeechPlayer(logger=logger, settings=settings)
-    app = create_app(logger=logger, settings=settings, engine=engine, player=player)
+    app = create_app(
+        logger=logger, settings=settings, engine=engine, player=player, mixer=mixer
+    )
 
     with TestClient(app) as client:
         response = client.get("/health")
@@ -255,6 +265,51 @@ def test_health_reports_the_speaker_while_it_is_busy(client, aplay):
     assert speaker["max_queue"] == 4
 
 
+# --- Volume -----------------------------------------------------------------
+
+
+def test_volume_is_read_from_the_mixer(client, amixer):
+    amixer.percent = 55
+
+    response = client.get("/api/v1/volume")
+
+    assert response.status_code == 200
+    assert response.json() == {"percent": 55}
+
+
+def test_setting_the_volume_answers_with_the_mixers_reading(client, amixer):
+    """The card has steps: asked for 47 it lands on 45, and 45 is the answer."""
+    amixer.step = 5
+
+    response = client.put("/api/v1/volume", json={"percent": 47})
+
+    assert response.status_code == 200
+    assert response.json() == {"percent": 45}
+    assert amixer.commands[-1][-3:] == ["sset", "PCM", "47%"]
+
+
+@pytest.mark.parametrize("percent", [-1, 101, 12.5, "loud"])
+def test_a_volume_outside_0_to_100_never_reaches_the_mixer(client, amixer, percent):
+    response = client.put("/api/v1/volume", json={"percent": percent})
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_request"
+    assert amixer.commands == []
+
+
+def test_a_mixer_that_fails_answers_503_with_a_code(client, amixer):
+    amixer.returncode = 1
+    amixer.stderr = "amixer: Unable to find simple control 'PCM',0"
+
+    response = client.get("/api/v1/volume")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "mixer_failed"
+    # amixer's own words are for the log, not for the operator's screen.
+    assert "amixer" not in body["detail"]
+
+
 # --- Docs -------------------------------------------------------------------
 
 
@@ -268,6 +323,7 @@ def test_the_openapi_schema_builds(client):
         "/api/v1/synthesize",
         "/api/v1/speak",
         "/api/v1/speak/{job_id}",
+        "/api/v1/volume",
         "/health",
     ):
         assert route in paths

@@ -84,6 +84,7 @@ class Settings:
 
     speaker_pcm_link: str
     fallback_device: str
+    mixer_control: str
 
     max_queue: int
     job_history: int
@@ -109,6 +110,8 @@ class Settings:
             synthesis_cache_size=_env_int("TTS_SYNTHESIS_CACHE_SIZE", 32),
             speaker_pcm_link=_env_str("TTS_SPEAKER_PCM_LINK", "/dev/syncai/speaker_pcm"),
             fallback_device=_env_str("TTS_FALLBACK_DEVICE", "plughw:CARD=CD002AUDIO,DEV=0"),
+            # The card's own name for its playback volume (`amixer scontrols`).
+            mixer_control=_env_str("TTS_MIXER_CONTROL", "PCM"),
             max_queue=_env_int("TTS_MAX_QUEUE", 8),
             job_history=_env_int("TTS_JOB_HISTORY", 64),
             playback_timeout_margin=_env_float("TTS_PLAYBACK_TIMEOUT_MARGIN", 10.0),
